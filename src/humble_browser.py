@@ -291,13 +291,13 @@ class HumbleBrowser:
         self._run("wait", selector, timeout=30)
         self._run("fill", selector, value)
 
-    def _click_text(self, pattern: str) -> bool:
+    def _click_text(self, pattern: str, maxlen: int = 80) -> bool:
         js = (
             "(()=>{const re=new RegExp(%s,'i');"
             "const els=[...document.querySelectorAll('button,a,[role=button],[role=radio],label,li')]"
-            ".filter(e=>re.test((e.innerText||'').trim())&&(e.innerText||'').length<80);"
+            ".filter(e=>re.test((e.innerText||'').trim())&&(e.innerText||'').length<%d);"
             "if(!els.length)return false;els[els.length-1].click();return true})()"
-            % json.dumps(pattern)
+            % (json.dumps(pattern), maxlen)
         )
         return self._eval(js) is True
 
@@ -322,21 +322,26 @@ class HumbleBrowser:
 
         # NOTE: the login DOM could not be exercised in testing (session was
         # already logged in); selectors below are best-effort and generic.
-        email_sel = "input[type=email], input[name=email], input[name=username], input[autocomplete=username]"
-        self._fill(email_sel, creds["USERNAME"])
-        if not self._click_text(r"^(continue|next|log ?in|sign ?in)"):
-            self._run("press", "Enter")
-        if not self._wait_js("!!document.querySelector('input[type=password]')", 25):
-            raise HumbleBrowserError("password field did not appear")
-        self._fill("input[type=password]", creds["PASSWORD"])
-        if not self._click_text(r"^(continue|log ?in|sign ?in|submit)"):
-            self._run("press", "Enter")
+        # Opening the library may land directly on the second-factor chooser
+        # (the profile keeps the first factor), so only do email/password when
+        # those steps are actually shown.
+        if not self._eval("/second factor|authenticator/i.test(document.body.innerText)") is True:
+            email_sel = ("input[name=identifier], input[type=email], input[name=email], "
+                         "input[name=username], input[autocomplete=username]")
+            self._fill(email_sel, creds["USERNAME"])
+            if not self._click_text(r"^(continue|next|log ?in|sign ?in)"):
+                self._run("press", "Enter")
+            if not self._wait_js("!!document.querySelector('input[type=password]')", 25):
+                raise HumbleBrowserError("password field did not appear")
+            self._fill("input[type=password]", creds["PASSWORD"])
+            if not self._click_text(r"^(continue|log ?in|sign ?in|submit)"):
+                self._run("press", "Enter")
 
         if not self._wait_js("/authenticator/i.test(document.body.innerText)", 25):
             if not is_auth_url(self._url()):
                 return  # no second factor required
             raise HumbleBrowserError("two-factor method chooser did not appear")
-        self._click_text(r"authenticator")
+        self._click_text(r"authenticator", maxlen=200)
         self._click_text(r"^(continue|next|select|submit)")
         code_sel = ("input[autocomplete=one-time-code], input[inputmode=numeric], "
                     "input[name*=code i], input[type=text], input[type=tel]")
