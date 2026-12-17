@@ -79,7 +79,7 @@ def _filter_previous_keys(steam_keys: list[dict]) -> list[dict]:
     return steam_keys
 
 
-def main(argv: list[str] | None = None) -> None:
+def _run(argv: list[str] | None = None) -> None:
     """Main orchestration: Humble login -> fetch orders -> mode selection -> dispatch."""
     from src.humble_browser import HumbleBrowser, HumbleLoginRequired
 
@@ -148,6 +148,20 @@ def main(argv: list[str] | None = None) -> None:
         )
     finally:
         browser.close()
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Run, and show unexpected errors on the console (stderr goes to error.log)."""
+    import traceback
+
+    try:
+        _run(argv)
+    except (SystemExit, KeyboardInterrupt):
+        raise
+    except Exception as exc:
+        traceback.print_exc()  # sys.stderr is error.log by now
+        print_error(f"{type(exc).__name__}: {exc}  (full traceback in error.log)")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
